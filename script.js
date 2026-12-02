@@ -1,17 +1,14 @@
 // ====== PENGATURAN (ganti sesuai kebutuhan) ======
 // Nomor WhatsApp tujuan pesanan, format internasional tanpa "+" atau spasi (contoh: 6281234567890)
-const WA_NUMBER = "6285892477475";
+const WA_NUMBER = "6281234567890";
 // Tautan media sosial di footer
-const INSTAGRAM_URL = "https://instagram.com/tdcits";
-const TIKTOK_URL = "https://tiktok.com/tdcits";
-// Minimal belanja untuk gratis ongkir (rupiah)
-const FREE_SHIPPING_MIN = 150000;
-// Ongkos kirim flat jika belanja di bawah batas gratis ongkir (rupiah)
-const SHIPPING_FEE = 12000;
-// Opsional: URL yang menerima pesanan lewat POST JSON (contoh Formspree: "https://formspree.io/f/xxxxxxxx").
-// Untuk kirim email bukti + PDF otomatis ke pembeli: tempel URL web app Google Apps Script
-// (lihat apps-script/PETUNJUK.md). Kosongkan jika belum ada.
-const ORDER_ENDPOINT = "";
+const INSTAGRAM_URL = "https://instagram.com/";
+const TIKTOK_URL = "https://tiktok.com/";
+// URL API (Google Apps Script), ongkir, dan gratis ongkir diatur di config.js.
+const CFG = window.ONTHEL_CONFIG || {};
+const FREE_SHIPPING_MIN = CFG.FREE_SHIPPING_MIN != null ? CFG.FREE_SHIPPING_MIN : 150000;
+const SHIPPING_FEE = CFG.SHIPPING_FEE != null ? CFG.SHIPPING_FEE : 12000;
+const ORDER_ENDPOINT = CFG.API_URL || "";
 
 // Bukti pembayaran ke email pembeli lewat EmailJS (https://www.emailjs.com, gratis 200 email/bulan).
 // Isi ketiga nilai ini (lihat petunjuk di email-template.html). Kosong = email tidak dikirim.
@@ -43,27 +40,26 @@ const esc = (s) =>
 const waLink = (text) => `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(text)}`;
 const icon = (id, size) => `<svg width="${size}" height="${size}" aria-hidden="true"><use href="#${id}"/></svg>`;
 
-// ---------- Katalog (diambil dari tombol "Tambah ke keranjang") ----------
-// Harga dan nama selalu dibaca dari sini, bukan dari localStorage.
-const CATALOG = {};
-document.querySelectorAll(".add-to-cart").forEach((btn) => {
-  CATALOG[btn.dataset.id] = {
-    id: btn.dataset.id,
-    name: btn.dataset.name,
-    price: Number(btn.dataset.price),
-    img: btn.dataset.img || "",
-  };
-});
+// ---------- Katalog (dari API: harga, stok, status ditentukan admin) ----------
+let CATALOG = {};
+let PRODUCTS = [];
+const canBuy = (p) => Boolean(p) && p.status !== "habis" && !(p.status === "tersedia" && p.stock <= 0);
+const maxQty = (p) => (p && p.status === "tersedia" ? Math.max(1, Math.min(99, p.stock)) : 99);
+const limitQty = (item, q) => Math.min(maxQty(CATALOG[item.id]), q);
 
 // ---------- State keranjang ----------
 function loadCart() {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (!Array.isArray(raw)) return [];
+    // Sementara memakai data tersimpan; disamakan dengan katalog terbaru setelah katalog dimuat.
     return raw
-      .filter((i) => i && CATALOG[i.id] && Number(i.qty) > 0)
+      .filter((i) => i && i.id && i.name && Number(i.price) >= 0 && Number(i.qty) > 0)
       .map((i) => ({
-        ...CATALOG[i.id],
+        id: String(i.id),
+        name: String(i.name),
+        price: Number(i.price),
+        img: String(i.img || ""),
         qty: Math.min(99, Math.floor(Number(i.qty))),
       }));
   } catch (e) {
@@ -279,18 +275,82 @@ function addToCart(id) {
   const product = CATALOG[id];
   if (!product) return;
   const found = cart.find((i) => i.id === id);
+  if (!canBuy(product)) return;
   if (found) {
-    found.qty = Math.min(99, found.qty + 1);
+    found.qty = limitQty(found, found.qty + 1);
   } else {
-    cart.push({ ...product, qty: 1 });
+    cart.push({ id: product.id, name: product.name, price: product.price, img: product.img, qty: 1 });
   }
   saveCart();
   renderCart();
   openCart();
 }
 
-document.querySelectorAll(".add-to-cart").forEach((btn) => {
-  btn.addEventListener("click", () => addToCart(btn.dataset.id));
+// ---------- Katalog produk di halaman ----------
+const productListEl = $("#productList");
+
+function productCard(p) {
+  const buyable = canBuy(p);
+  const out = p.status === "habis" || (p.status === "tersedia" && p.stock <= 0);
+  const chip = p.status === "preorder" ? "Pre-order" : out ? "Habis" : "Tersedia";
+  const chipCls = p.status === "preorder" ? " pre" : out ? " out" : "";
+  const tag = p.status === "preorder" ? "Pre-order" : out ? "Stok habis" : "Sisa stok : " + p.stock;
+  const parts = p.name.split(" ");
+  const title = parts.length > 1 ? `${esc(parts[0])} <em>${esc(parts.slice(1).join(" "))}</em>` : esc(p.name);
+  return `
+    <article class="product-card${out ? " sold-out" : ""}" data-id="${esc(p.id)}">
+      <div class="media">
+        ${p.image ? `<img src="${esc(p.image)}" alt="Kemasan ${esc(p.name)}" loading="lazy" onerror="this.remove()">` : ""}
+        <span class="status${chipCls}">${chip}</span>
+      </div>
+      <div class="product-body">
+        <p class="tag">${esc(tag)}</p>
+        <div class="product-title-row">
+          <h3>${title}</h3>
+          <span class="price">${rupiah(p.price)}</span>
+        </div>
+        <p class="product-note">${esc(p.note || "")}</p>
+        <button class="btn btn-dark btn-wide add-to-cart" type="button" data-id="${esc(p.id)}"${buyable ? "" : " disabled"}>
+          ${buyable ? `Tambah ke keranjang ${icon("i-plus", 16)}` : "Stok habis"}
+        </button>
+      </div>
+    </article>`;
+}
+
+function renderProducts() {
+  productListEl.innerHTML = PRODUCTS.length
+    ? PRODUCTS.map(productCard).join("")
+    : '<p class="catalog-empty">Katalog sedang diperbarui. Silakan kembali sebentar lagi.</p>';
+}
+
+function syncCartWithCatalog() {
+  cart = cart
+    .filter((i) => canBuy(CATALOG[i.id]))
+    .map((i) => {
+      const p = CATALOG[i.id];
+      return { id: p.id, name: p.name, price: p.price, img: p.img, qty: Math.max(1, Math.min(i.qty, maxQty(p))) };
+    });
+  saveCart();
+  renderCart();
+}
+
+function setCatalog(list) {
+  PRODUCTS = list;
+  CATALOG = {};
+  list.forEach((p) => {
+    CATALOG[p.id] = { id: p.id, name: p.name, price: p.price, img: p.image || "", status: p.status, stock: p.stock };
+  });
+  renderProducts();
+  syncCartWithCatalog();
+}
+
+function refreshCatalog() {
+  return OnthelAPI.getProducts().then((r) => setCatalog(r.products));
+}
+
+productListEl.addEventListener("click", (e) => {
+  const btn = e.target.closest(".add-to-cart");
+  if (btn && !btn.disabled) addToCart(btn.dataset.id);
 });
 
 cpBody.addEventListener("click", (e) => {
@@ -313,7 +373,7 @@ cpBody.addEventListener("click", (e) => {
   const id = btn.closest(".cp-row").dataset.id;
   const item = cart.find((i) => i.id === id);
   if (!item) return;
-  if (btn.dataset.act === "inc") item.qty = Math.min(99, item.qty + 1);
+  if (btn.dataset.act === "inc") item.qty = limitQty(item, item.qty + 1);
   if (btn.dataset.act === "dec") item.qty -= 1;
   if (btn.dataset.act === "rm" || item.qty <= 0) cart = cart.filter((i) => i.id !== id);
   saveCart();
@@ -327,7 +387,7 @@ cartItemsEl.addEventListener("click", (e) => {
   const item = cart.find((i) => i.id === id);
   if (!item) return;
 
-  if (btn.dataset.act === "inc") item.qty = Math.min(99, item.qty + 1);
+  if (btn.dataset.act === "inc") item.qty = limitQty(item, item.qty + 1);
   if (btn.dataset.act === "dec") item.qty -= 1;
   if (btn.dataset.act === "rm" || item.qty <= 0) {
     cart = cart.filter((i) => i.id !== id);
@@ -430,7 +490,7 @@ function buildOrder() {
   return {
     id: genOrderId(),
     createdAt: new Date().toISOString(),
-    items: cart.map((i) => ({ name: i.name, qty: i.qty, price: i.price })),
+    items: cart.map((i) => ({ id: i.id, name: i.name, qty: i.qty, price: i.price })),
     subtotal,
     shipping,
     total: subtotal + shipping,
@@ -466,27 +526,16 @@ function buildWaText(order) {
   ].join("\n");
 }
 
-// Mengirim pesanan ke ORDER_ENDPOINT. Mengembalikan true jika terkirim, false jika endpoint belum diisi.
+// Mengirim pesanan ke API (Google Apps Script, atau penyimpanan lokal jika API belum diisi).
 async function sendOrder(order) {
-  if (!ORDER_ENDPOINT) return false;
-  const res = await fetch(ORDER_ENDPOINT, {
-    method: "POST",
-    // Apps Script tidak menangani preflight CORS, jadi dikirim sebagai text/plain
-    headers: { "Content-Type": EMAIL_VIA_SCRIPT ? "text/plain;charset=utf-8" : "application/json", Accept: "application/json" },
-    body: JSON.stringify(order),
-  });
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  if (EMAIL_VIA_SCRIPT) {
-    const data = await res.json();
-    if (!data || !data.ok) throw new Error((data && data.error) || "Skrip menolak pesanan");
-    order.emailed = Boolean(data.emailed);
-  }
+  const data = await OnthelAPI.submitOrder(order);
+  order.emailed = Boolean(data && data.emailed);
   return true;
 }
 
 // Mengirim bukti pesanan/pembayaran ke email yang diisi pembeli saat checkout.
-// Jika ORDER_ENDPOINT adalah web app Google Apps Script, emailnya dikirim oleh skrip itu (lihat apps-script/Code.gs).
-const EMAIL_VIA_SCRIPT = /script\.google(usercontent)?\.com/.test(ORDER_ENDPOINT);
+// Jika API_URL (Google Apps Script) diisi, emailnya dikirim oleh skrip itu (lihat apps-script/Code.gs).
+const EMAIL_VIA_SCRIPT = Boolean(ORDER_ENDPOINT);
 const EMAIL_ENABLED = !EMAIL_VIA_SCRIPT && Boolean(EMAILJS_SERVICE_ID && EMAILJS_TEMPLATE_ID && EMAILJS_PUBLIC_KEY);
 
 async function sendReceiptEmail(order) {
@@ -687,9 +736,15 @@ async function finishOrder(status) {
     setBusy(false);
     closeModal(payModal);
     showSuccess(order);
+    refreshCatalog();
   } catch (err) {
     setBusy(false);
-    setPayError("Pesanan belum terkirim. Periksa koneksi lalu coba lagi, atau pesan langsung lewat WhatsApp.");
+    if (err && err.friendly) {
+      setPayError(err.message);
+      refreshCatalog();
+    } else {
+      setPayError("Pesanan belum terkirim. Periksa koneksi lalu coba lagi, atau pesan langsung lewat WhatsApp.");
+    }
   }
 }
 
@@ -819,7 +874,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:5px 0}.r{tex
 .demo{margin-top:18px;padding:8px 12px;border:1px dashed #b3261e;color:#b3261e;font-size:12px;border-radius:8px}
 .ft{padding:12px 24px;background:#f5f3dc;font-size:12px;color:#6a4630;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 </style></head><body><div class="box">
-<div class="hd">Onthel <i>bukti pembelian</i></div>
+<div class="hd"><img src="${new URL("assets/logo-roda.png", location.href).href}" alt="" width="30" height="30" style="vertical-align:middle;margin-right:10px">Onthel <i>bukti pembelian</i></div>
 <div class="bd">
 <h1>#${esc(order.id)}</h1>
 <div style="font-size:13px;color:#6a4630">${esc(new Date(order.createdAt).toLocaleString("id-ID", { dateStyle: "long", timeStyle: "short" }))}</div>
@@ -906,3 +961,14 @@ $("#year").textContent = new Date().getFullYear();
 // ---------- Mulai ----------
 drawer.inert = true;
 renderCart();
+refreshCatalog();
+// Katalog selalu menampilkan data terbaru: saat tab kembali aktif, tiap 60 detik, dan saat admin mengubah (mode lokal)
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshCatalog();
+});
+setInterval(() => {
+  if (!document.hidden) refreshCatalog();
+}, 60000);
+window.addEventListener("storage", (e) => {
+  if (e.key === OnthelAPI.productsKey) refreshCatalog();
+});

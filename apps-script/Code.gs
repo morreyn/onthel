@@ -1,57 +1,92 @@
 /**
- * Onthel — penerima pesanan + pengirim email bukti pembelian (PDF).
- * Tempel di Google Apps Script, lalu Deploy > New deployment > Web app
- * (Execute as: Me, Who has access: Anyone). Petunjuk lengkap: PETUNJUK.md
+ * Onthel — backend toko (Google Apps Script + Google Sheet)
+ *
+ * - Katalog produk (sheet "Produk") dibaca website pelanggan.
+ * - Pesanan online masuk ke sheet "Penjualan" + email bukti PDF ke pembeli.
+ * - Panel admin (admin.html): kelola produk, catat penjualan, lihat dashboard.
+ *   Kata sandi ADMIN = bisa mengubah. Kata sandi MANAJEMEN = hanya melihat.
+ *
+ * Pasang: Extensions > Apps Script di Google Sheet, tempel file ini, ubah kata sandi di bawah,
+ * lalu Deploy > Web app (Execute as: Me, Who has access: Anyone). Petunjuk: PETUNJUK.md
  */
 
 // ====== PENGATURAN ======
 var STORE_NAME = "Onthel Coffee";
-var OWNER_EMAIL = "";            // opsional: salinan setiap pesanan dikirim ke sini
-var FREE_SHIPPING_MIN = 150000;  // samakan dengan script.js
-var SHIPPING_FEE = 12000;        // samakan dengan script.js
-// Daftar harga resmi (server tidak percaya harga dari browser). Samakan dengan data-name & data-price di index.html.
-var CATALOG = { "Excelsa 10 g": 7000 };
+var OWNER_EMAIL = "";                      // opsional: salinan setiap pesanan online dikirim ke sini
+var FREE_SHIPPING_MIN = 150000;            // samakan dengan config.js
+var SHIPPING_FEE = 12000;                  // samakan dengan config.js
+var ADMIN_PASSWORD = "GANTI-admin";        // WAJIB diganti: akses penuh (ubah produk, catat penjualan)
+var VIEWER_PASSWORD = "GANTI-manajemen";   // WAJIB diganti: hanya melihat dashboard (CEO / manajemen)
 var MAX_ORDERS_PER_EMAIL_PER_HOUR = 5;
 // ========================
 
-function doPost(e) {
+var SHEET_PRODUCTS = "Produk";
+var SHEET_SALES = "Penjualan";
+var PRODUCT_HEADERS = ["ID", "Nama", "Harga", "Stok", "Status", "Gambar", "Catatan", "Diubah"];
+var SALES_HEADERS = ["ID", "Waktu", "Sumber", "Nama", "Email", "Telepon", "Alamat", "Ringkasan", "Subtotal", "Ongkir", "Total", "Metode", "Status", "Contoh", "Catatan", "ItemsJSON"];
+var STATUSES = ["tersedia", "habis", "preorder"];
+var SALE_STATUSES = ["paid", "pending", "cancelled"];
+var PAYMENTS = ["Tunai", "QRIS", "Transfer Bank BCA", "Lainnya"];
+var DEFAULT_PRODUCTS = [
+  ["excelsa-10", "Excelsa 10 g", 7000, 199, "tersedia", "assets/excelsa-10.jpg", "Siap Sekali Seduh"]
+];
+
+/* ============================== ENTRY POINT ============================== */
+
+function doGet(e) {
   try {
-    var o = JSON.parse(e.postData.contents);
-    var order = sanitize_(o);
-
-    // batasi spam per alamat email
-    var cache = CacheService.getScriptCache();
-    var key = "rl_" + Utilities.base64EncodeWebSafe(order.customer.email);
-    var n = Number(cache.get(key) || 0);
-    if (n >= MAX_ORDERS_PER_EMAIL_PER_HOUR) return json_({ ok: false, error: "Terlalu banyak pesanan, coba lagi nanti." });
-    cache.put(key, String(n + 1), 3600);
-
-    logToSheet_(order);
-
-    var emailed = false;
-    try {
-      sendReceipt_(order);
-      emailed = true;
-    } catch (err) {
-      console.error("Gagal kirim email: " + err);
-    }
-    return json_({ ok: true, emailed: emailed });
+    var action = e && e.parameter && e.parameter.action;
+    if (action === "products") return json_({ ok: true, products: productsCached_() });
+    return json_({ ok: true, service: "onthel-api" });
   } catch (err) {
     console.error(err);
     return json_({ ok: false, error: String(err.message || err) });
   }
 }
 
-function doGet() {
-  return json_({ ok: true, service: "onthel-orders" });
+function doPost(e) {
+  try {
+    var body = JSON.parse(e.postData.contents);
+    var action = body.action || "order";
+
+    if (action === "order") return json_(withLock_(function () { return handleOrder_(body.order || body); }));
+
+    var role = roleOf_(body.password);
+    if (action === "login") return json_({ ok: true, role: role });
+    if (action === "data") return json_({ ok: true, role: role, products: readProducts_(), sales: readSales_() });
+
+    if (role !== "admin") throw new Error("Akun manajemen hanya bisa melihat data.");
+    return json_(withLock_(function () { return handleAdmin_(action, body); }));
+  } catch (err) {
+    console.error(err);
+    return json_({ ok: false, error: String(err.message || err) });
+  }
 }
+
+/* ============================== UTIL ============================== */
 
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
+function withLock_(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function str_(v, max) {
   return String(v == null ? "" : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim().slice(0, max);
+}
+
+function int_(v, min, max) {
+  var n = Math.floor(Number(v));
+  if (!isFinite(n) || n < min || n > max) return null;
+  return n;
 }
 
 function esc_(s) {
@@ -64,57 +99,303 @@ function rupiah_(n) {
   return "Rp " + String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
 
-// Validasi + hitung ulang total di server
-function sanitize_(o) {
-  var email = str_(o.customer && o.customer.email, 120);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Email tidak valid");
-  if (!o.items || !o.items.length || o.items.length > 20) throw new Error("Pesanan kosong");
-
-  var subtotal = 0;
-  var items = o.items.map(function (i) {
-    var name = str_(i.name, 80);
-    var price = CATALOG[name];
-    var qty = Math.floor(Number(i.qty));
-    if (price === undefined) throw new Error("Produk tidak dikenal: " + name);
-    if (!(qty >= 1 && qty <= 99)) throw new Error("Jumlah tidak valid");
-    subtotal += price * qty;
-    return { name: name, qty: qty, price: price };
-  });
-  var shipping = subtotal >= FREE_SHIPPING_MIN ? 0 : SHIPPING_FEE;
-  var method = o.method === "bank" ? "Transfer Bank BCA" : "QRIS";
-
-  return {
-    id: str_(o.id, 30).replace(/[^A-Za-z0-9\-]/g, ""),
-    createdAt: new Date(),
-    items: items,
-    subtotal: subtotal,
-    shipping: shipping,
-    total: subtotal + shipping,
-    payment: method,
-    status: o.status === "paid" ? "paid" : "pending",
-    demo: o.demo === true,
-    customer: {
-      name: str_(o.customer.name, 80),
-      email: email,
-      phone: str_(o.customer.phone, 20),
-      address: str_(o.customer.address, 300)
-    }
-  };
+function slug_(name) {
+  return str_(name, 40).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "produk";
 }
 
-function logToSheet_(order) {
+function roleOf_(password) {
+  var cache = CacheService.getScriptCache();
+  var fails = Number(cache.get("loginfail") || 0);
+  if (fails >= 20) throw new Error("Terlalu banyak percobaan masuk. Coba lagi 10 menit lagi.");
+  var pw = String(password || "");
+  var adminSet = ADMIN_PASSWORD.indexOf("GANTI") !== 0;
+  var viewerSet = VIEWER_PASSWORD.indexOf("GANTI") !== 0;
+  if (!adminSet && !viewerSet) throw new Error("Kata sandi belum diatur. Ubah ADMIN_PASSWORD dan VIEWER_PASSWORD di Code.gs.");
+  if (pw && adminSet && pw === ADMIN_PASSWORD) return "admin";
+  if (pw && viewerSet && pw === VIEWER_PASSWORD) return "viewer";
+  cache.put("loginfail", String(fails + 1), 600);
+  throw new Error("Kata sandi salah.");
+}
+
+/* ============================== SHEET ============================== */
+
+function ss_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (!ss) return;
-  var sh = ss.getSheetByName("Pesanan") || ss.insertSheet("Pesanan");
-  if (sh.getLastRow() === 0) {
-    sh.appendRow(["Waktu", "No. pesanan", "Nama", "Email", "Telepon", "Alamat", "Pesanan", "Subtotal", "Ongkir", "Total", "Metode", "Status", "Contoh?"]);
+  if (!ss) throw new Error("Skrip harus dibuat dari dalam Google Sheet (Extensions > Apps Script).");
+  return ss;
+}
+
+function sheet_(name, headers, textCols) {
+  var ss = ss_();
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.appendRow(headers);
+    sh.setFrozenRows(1);
+    (textCols || []).forEach(function (c) {
+      sh.getRange(2, c, Math.max(sh.getMaxRows() - 1, 1), 1).setNumberFormat("@");
+    });
   }
-  sh.appendRow([
-    order.createdAt, order.id, order.customer.name, order.customer.email, order.customer.phone, order.customer.address,
-    order.items.map(function (i) { return i.qty + "x " + i.name; }).join(", "),
-    order.subtotal, order.shipping, order.total, order.payment, order.status, order.demo ? "ya" : ""
+  return sh;
+}
+
+function productsSheet_() {
+  var sh = sheet_(SHEET_PRODUCTS, PRODUCT_HEADERS, [1]);
+  if (sh.getLastRow() < 2) {
+    DEFAULT_PRODUCTS.forEach(function (p) { sh.appendRow(p.concat([new Date()])); });
+  }
+  return sh;
+}
+
+function salesSheet_() {
+  return sheet_(SHEET_SALES, SALES_HEADERS, [1, 6]);
+}
+
+function readProducts_() {
+  var rows = productsSheet_().getDataRange().getValues();
+  var list = [];
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i];
+    if (!r[0]) continue;
+    list.push({
+      id: String(r[0]), name: String(r[1]), price: Number(r[2]) || 0, stock: Number(r[3]) || 0,
+      status: STATUSES.indexOf(r[4]) >= 0 ? r[4] : "tersedia", image: String(r[5] || ""), note: String(r[6] || "")
+    });
+  }
+  return list;
+}
+
+function productsCached_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get("products");
+  if (hit) return JSON.parse(hit);
+  var list = readProducts_();
+  cache.put("products", JSON.stringify(list), 60);
+  return list;
+}
+
+function bustCache_() {
+  CacheService.getScriptCache().remove("products");
+}
+
+function findRow_(sh, id) {
+  var rows = sh.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) if (String(rows[i][0]) === String(id)) return i + 1;
+  return -1;
+}
+
+function writeProduct_(p) {
+  var sh = productsSheet_();
+  var row = [p.id, p.name, p.price, p.stock, p.status, p.image, p.note, new Date()];
+  var at = findRow_(sh, p.id);
+  if (at < 0) sh.appendRow(row);
+  else sh.getRange(at, 1, 1, row.length).setValues([row]);
+}
+
+function setStock_(id, stock) {
+  var sh = productsSheet_();
+  var at = findRow_(sh, id);
+  if (at > 0) {
+    sh.getRange(at, 4).setValue(stock);
+    sh.getRange(at, 8).setValue(new Date());
+  }
+}
+
+function readSales_() {
+  var rows = salesSheet_().getDataRange().getValues();
+  var list = [];
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i];
+    if (!r[0]) continue;
+    var items = [];
+    try { items = JSON.parse(r[15] || "[]"); } catch (e) { items = []; }
+    list.push({
+      id: String(r[0]),
+      time: r[1] instanceof Date ? r[1].toISOString() : String(r[1]),
+      source: String(r[2]),
+      customer: { name: String(r[3] || ""), email: String(r[4] || ""), phone: String(r[5] || ""), address: String(r[6] || "") },
+      items: items,
+      subtotal: Number(r[8]) || 0, shipping: Number(r[9]) || 0, total: Number(r[10]) || 0,
+      payment: String(r[11] || ""), status: String(r[12] || "pending"),
+      demo: String(r[13]) === "ya", note: String(r[14] || "")
+    });
+  }
+  list.sort(function (a, b) { return a.time < b.time ? 1 : -1; });
+  return list;
+}
+
+function appendSale_(s) {
+  var summary = s.items.map(function (i) { return i.qty + "x " + i.name; }).join(", ");
+  salesSheet_().appendRow([
+    s.id, new Date(s.time), s.source, s.customer.name, s.customer.email, s.customer.phone, s.customer.address,
+    summary, s.subtotal, s.shipping, s.total, s.payment, s.status, s.demo ? "ya" : "", s.note || "", JSON.stringify(s.items)
   ]);
 }
+
+/* ============================== LOGIKA PESANAN ============================== */
+
+// Validasi item terhadap sheet Produk (harga & stok dipercaya dari server, bukan dari browser)
+function buildItems_(rawItems, products) {
+  if (!rawItems || !rawItems.length || rawItems.length > 20) throw new Error("Pesanan kosong.");
+  var want = {};
+  rawItems.forEach(function (i) {
+    var qty = int_(i.qty, 1, 9999);
+    if (qty == null) throw new Error("Jumlah tidak valid.");
+    want[String(i.id)] = (want[String(i.id)] || 0) + qty;
+  });
+  var items = [];
+  Object.keys(want).forEach(function (id) {
+    var p = products.filter(function (x) { return x.id === id; })[0];
+    if (!p) throw new Error("Produk tidak ditemukan. Muat ulang halaman lalu coba lagi.");
+    if (p.status === "habis") throw new Error(p.name + " sedang habis.");
+    if (p.status === "tersedia" && want[id] > p.stock) throw new Error("Stok " + p.name + " tinggal " + p.stock + ".");
+    items.push({ id: p.id, name: p.name, qty: want[id], price: p.price });
+  });
+  return items;
+}
+
+function moveStock_(items, products, dir) {
+  items.forEach(function (i) {
+    var p = products.filter(function (x) { return x.id === i.id; })[0];
+    if (p && p.status === "tersedia") setStock_(p.id, Math.max(0, p.stock + dir * i.qty));
+  });
+}
+
+function sumItems_(items) {
+  return items.reduce(function (s, i) { return s + i.qty * i.price; }, 0);
+}
+
+function handleOrder_(o) {
+  var email = str_(o.customer && o.customer.email, 120);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Email tidak valid.");
+
+  var cache = CacheService.getScriptCache();
+  var key = "rl_" + Utilities.base64EncodeWebSafe(email);
+  var n = Number(cache.get(key) || 0);
+  if (n >= MAX_ORDERS_PER_EMAIL_PER_HOUR) throw new Error("Terlalu banyak pesanan, coba lagi nanti.");
+
+  var products = readProducts_();
+  var items = buildItems_(o.items, products);
+  var subtotal = sumItems_(items);
+  var shipping = subtotal >= FREE_SHIPPING_MIN ? 0 : SHIPPING_FEE;
+
+  var sale = {
+    id: str_(o.id, 30).replace(/[^A-Za-z0-9\-]/g, "") || "ONTH-" + new Date().getTime().toString(36).toUpperCase(),
+    time: new Date().toISOString(),
+    source: "online",
+    customer: { name: str_(o.customer.name, 80), email: email, phone: str_(o.customer.phone, 20), address: str_(o.customer.address, 300) },
+    items: items, subtotal: subtotal, shipping: shipping, total: subtotal + shipping,
+    payment: o.method === "bank" ? "Transfer Bank BCA" : "QRIS",
+    status: o.status === "paid" ? "paid" : "pending",
+    demo: o.demo === true, note: ""
+  };
+
+  cache.put(key, String(n + 1), 3600);
+  appendSale_(sale);
+  moveStock_(items, products, -1);
+  bustCache_();
+
+  var emailed = false;
+  try {
+    sendReceipt_({
+      id: sale.id, createdAt: new Date(sale.time), items: items, subtotal: subtotal, shipping: shipping,
+      total: sale.total, payment: sale.payment, status: sale.status, demo: sale.demo, customer: sale.customer
+    });
+    emailed = true;
+  } catch (err) {
+    console.error("Gagal kirim email: " + err);
+  }
+  return { ok: true, emailed: emailed };
+}
+
+/* ============================== AKSI ADMIN ============================== */
+
+function handleAdmin_(action, b) {
+  var products = readProducts_();
+
+  if (action === "saveProduct") {
+    var p = b.product || {};
+    var name = str_(p.name, 80);
+    var price = int_(p.price, 0, 100000000);
+    var stock = int_(p.stock, 0, 1000000);
+    if (!name) throw new Error("Nama produk wajib diisi.");
+    if (price == null) throw new Error("Harga tidak valid.");
+    if (stock == null) throw new Error("Stok tidak valid.");
+    var rec = {
+      id: p.id ? String(p.id) : "", name: name, price: price, stock: stock,
+      status: STATUSES.indexOf(p.status) >= 0 ? p.status : "tersedia",
+      image: str_(p.image, 300), note: str_(p.note, 120)
+    };
+    var exists = products.some(function (x) { return x.id === rec.id; });
+    if (!exists) {
+      var base = slug_(name), id = base, k = 2;
+      while (products.some(function (x) { return x.id === id; })) id = base + "-" + k++;
+      rec.id = id;
+    }
+    writeProduct_(rec);
+    bustCache_();
+    return { ok: true, product: rec };
+  }
+
+  if (action === "deleteProduct") {
+    var sh = productsSheet_();
+    var at = findRow_(sh, b.id);
+    if (at > 0) sh.deleteRow(at);
+    bustCache_();
+    return { ok: true };
+  }
+
+  if (action === "addSale") {
+    var s = b.sale || {};
+    var items = buildItems_(s.items, products);
+    var ship = int_(s.shipping || 0, 0, 100000000);
+    if (ship == null) throw new Error("Ongkir tidak valid.");
+    var t = s.time ? new Date(s.time) : new Date();
+    if (isNaN(t.getTime())) t = new Date();
+    var subtotal = sumItems_(items);
+    var sale = {
+      id: "MAN-" + new Date().getTime().toString(36).toUpperCase() + Math.floor(Math.random() * 90 + 10),
+      time: t.toISOString(), source: "manual",
+      customer: { name: str_(s.customerName, 80) || "Pembeli langsung", email: "", phone: "", address: "" },
+      items: items, subtotal: subtotal, shipping: ship, total: subtotal + ship,
+      payment: PAYMENTS.indexOf(s.payment) >= 0 ? s.payment : "Tunai",
+      status: s.status === "pending" ? "pending" : "paid",
+      demo: false, note: str_(s.note, 200)
+    };
+    appendSale_(sale);
+    moveStock_(items, products, -1);
+    bustCache_();
+    return { ok: true, sale: sale };
+  }
+
+  if (action === "setSaleStatus") {
+    var st = SALE_STATUSES.indexOf(b.status) >= 0 ? b.status : null;
+    var ssh = salesSheet_();
+    var row = findRow_(ssh, b.id);
+    if (row < 0 || !st) throw new Error("Transaksi tidak ditemukan.");
+    var current = String(ssh.getRange(row, 13).getValue());
+    if (current === "cancelled") throw new Error("Transaksi yang dibatalkan tidak bisa diubah lagi.");
+    if (st === "cancelled") {
+      var items2 = [];
+      try { items2 = JSON.parse(ssh.getRange(row, 16).getValue() || "[]"); } catch (e) { items2 = []; }
+      moveStock_(items2, products, +1);
+      bustCache_();
+    }
+    ssh.getRange(row, 13).setValue(st);
+    return { ok: true };
+  }
+
+  if (action === "deleteSale") {
+    var sh2 = salesSheet_();
+    var r2 = findRow_(sh2, b.id);
+    if (r2 > 0) sh2.deleteRow(r2);
+    return { ok: true };
+  }
+
+  throw new Error("Aksi tidak dikenal.");
+}
+
+/* ============================== EMAIL BUKTI ============================== */
 
 function receiptHtml_(order) {
   var paid = order.status === "paid";

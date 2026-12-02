@@ -1,23 +1,29 @@
-# Kirim email bukti pembelian (PDF) lewat Google Apps Script
+# Menyambungkan Onthel ke Google Sheet (database + email otomatis)
 
-Gratis, memakai akun Google tokomu. Email terkirim dari Gmail-mu, dan setiap pesanan tercatat di Google Sheet.
+Tanpa langkah ini website tetap jalan dalam **mode lokal** (data hanya di browser, kata sandi contoh `admin123` / `ceo123`).
+Untuk dipakai sungguhan, ikuti langkah berikut.
 
-1. Buat Google Sheet baru (nama bebas, mis. "Pesanan Onthel").
-2. Di Sheet itu: **Extensions > Apps Script**. Hapus isi default, tempel seluruh isi `Code.gs`.
-3. Di bagian atas `Code.gs`, cek `CATALOG` (nama + harga produk harus sama persis dengan `index.html`),
-   `FREE_SHIPPING_MIN`, `SHIPPING_FEE`, dan isi `OWNER_EMAIL` kalau mau dapat salinan tiap pesanan.
-4. Klik **Deploy > New deployment > Select type: Web app**
+1. Buka https://sheets.google.com → buat spreadsheet kosong (nama bebas, mis. "Onthel Data").
+2. Menu **Extensions → Apps Script**. Hapus isi file, tempel seluruh isi `Code.gs`.
+3. Di bagian atas `Code.gs`, ubah:
+   - `OWNER_EMAIL` → email Onthel
+   - `ADMIN_PASSWORD` → kata sandi admin (bisa mengubah). **Wajib diganti**, jangan diawali "GANTI".
+   - `VIEWER_PASSWORD` → kata sandi manajemen/CEO (hanya melihat). **Wajib diganti.**
+4. Klik **Save**, lalu **Deploy → New deployment → Web app**
    - Execute as: **Me**
    - Who has access: **Anyone**
-   Klik Deploy, setujui izin Google (Gmail + Sheets), lalu salin **Web app URL**
-   (berakhiran `/exec`).
-5. Tempel URL itu ke `ORDER_ENDPOINT` di `script.js`.
-6. Tes: buat pesanan dengan emailmu sendiri. Email + PDF masuk, dan baris baru muncul di tab "Pesanan".
+   - Deploy, setujui izin (Spreadsheet + Gmail), salin URL yang berakhiran `/exec`.
+5. Buka `config.js`, isi `API_URL: "URL-/exec-tadi"`. Upload ulang ke hosting.
+6. Sheet **Produk** dan **Penjualan** dibuat otomatis saat pertama dipakai.
 
-Catatan
-- Setiap kali kode `Code.gs` diubah, buat **New deployment** (atau Manage deployments > Edit > New version) agar perubahan aktif.
-- Kuota kirim Gmail: sekitar 100 email/hari untuk akun Gmail biasa, 1.500/hari untuk Google Workspace.
-- Server menghitung ulang harga dari `CATALOG`, jadi total yang dikirim browser tidak dipercaya.
-- Tiap alamat email dibatasi 5 pesanan per jam untuk mencegah penyalahgunaan.
-- Selama `DEMO_MODE = true` di `script.js`, subjek email diberi "[CONTOH]". Ubah ke `false` untuk toko sungguhan.
-- Jika `ORDER_ENDPOINT` berisi URL Apps Script, kunci EmailJS diabaikan (tidak ada email ganda).
+## Cara pakai
+- `admin.html` → masuk dengan kata sandi admin (ubah produk, catat penjualan, ubah status) atau kata sandi manajemen (hanya lihat).
+- Ubah harga/status/stok produk → katalog di website ikut berubah (maks. ±1 menit atau saat halaman dimuat ulang).
+- Pesanan dari website masuk otomatis ke tab Penjualan dan mengurangi stok; email bukti dikirim ke pembeli.
+- Penjualan offline: tombol **Catat penjualan**.
+
+## Penting
+- Setiap mengubah `Code.gs`: **Deploy → Manage deployments → Edit → Version: New version → Deploy** (URL tetap sama).
+- Kolom gambar produk berisi path/URL (mis. `assets/excelsa-10.jpg`), bukan unggah file.
+- Kuota email Gmail biasa ±100/hari.
+- Jangan bagikan kata sandi lewat chat/publik. Link admin sebaiknya tidak dipromosikan.

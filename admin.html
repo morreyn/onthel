@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Onthel Admin — Dashboard Penjualan</title>
+  <link rel="icon" type="image/png" href="assets/logo-roda.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+  <!-- LOGIN -->
+  <main class="login" id="loginView">
+    <form class="login-card" id="loginForm" novalidate>
+      <img src="assets/logo-roda.png" alt="" width="56" height="56">
+      <p class="eyebrow">Panel internal</p>
+      <h1>Onthel <em>admin.</em></h1>
+      <p class="muted">Masuk untuk melihat dashboard penjualan dan mengelola katalog.</p>
+      <label for="pw">Kata sandi</label>
+      <input id="pw" type="password" autocomplete="current-password" placeholder="Kata sandi admin / manajemen" required>
+      <p class="form-error" id="loginError" role="alert" hidden></p>
+      <button class="btn btn-dark btn-block" id="loginBtn" type="submit">Masuk</button>
+      <p class="local-note" id="localNote" hidden>
+        <strong>Mode lokal.</strong> Data hanya tersimpan di browser ini (belum tersambung ke Google Sheet).
+        Kata sandi contoh: <code>admin123</code> (admin, bisa mengubah) dan <code>ceo123</code> (manajemen, hanya melihat).
+      </p>
+      <a class="back-link" href="index.html">← Kembali ke website</a>
+    </form>
+  </main>
+
+  <!-- APLIKASI -->
+  <div class="app" id="appView" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="admin.html" aria-label="Onthel admin">
+          <img src="assets/logo-roda.png" alt="" width="36" height="36">
+          <span class="brand-word">Onthel</span><em>admin</em>
+        </a>
+        <nav class="tabs" role="tablist" aria-label="Menu admin">
+          <button type="button" role="tab" data-tab="dashboard" aria-selected="true">Dashboard</button>
+          <button type="button" role="tab" data-tab="produk" aria-selected="false">Produk</button>
+          <button type="button" role="tab" data-tab="penjualan" aria-selected="false">Penjualan</button>
+        </nav>
+        <div class="topbar-actions">
+          <span class="role-pill" id="rolePill"></span>
+          <a class="link-btn" href="index.html" target="_blank" rel="noopener">Lihat website</a>
+          <button class="link-btn" id="reloadBtn" type="button">Muat ulang</button>
+          <button class="link-btn" id="logoutBtn" type="button">Keluar</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="banner" id="viewerBanner" hidden>Kamu masuk sebagai <strong>manajemen</strong>: semua data bisa dilihat, tetapi tidak bisa diubah.</div>
+    <div class="banner banner-warn" id="localBanner" hidden>Mode lokal: data hanya ada di browser ini. Isi <code>API_URL</code> di <code>config.js</code> agar tersimpan di Google Sheet dan terlihat semua orang.</div>
+
+    <main class="container">
+
+      <!-- DASHBOARD -->
+      <section class="panel" id="tab-dashboard">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Ringkasan</p>
+            <h2>Dashboard <em>penjualan.</em></h2>
+          </div>
+          <label class="select-wrap">Periode
+            <select id="period">
+              <option value="7">7 hari terakhir</option>
+              <option value="30" selected>30 hari terakhir</option>
+              <option value="90">90 hari terakhir</option>
+              <option value="all">Semua waktu</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="kpis" id="kpis"></div>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3 id="chartTitle">Penjualan</h3>
+            <div id="chart" class="chart"></div>
+          </article>
+          <article class="card">
+            <h3>Perlu perhatian</h3>
+            <div id="attention"></div>
+          </article>
+        </div>
+
+        <div class="grid-3">
+          <article class="card"><h3>Per produk</h3><div id="byProduct"></div></article>
+          <article class="card"><h3>Per metode pembayaran</h3><div id="byPayment"></div></article>
+          <article class="card"><h3>Online vs manual</h3><div id="bySource"></div></article>
+        </div>
+
+        <article class="card">
+          <div class="card-head">
+            <h3>Transaksi terbaru</h3>
+            <button class="link-btn" type="button" data-goto="penjualan">Lihat semua</button>
+          </div>
+          <div class="table-wrap"><table class="table" id="recentTable"></table></div>
+        </article>
+      </section>
+
+      <!-- PRODUK -->
+      <section class="panel" id="tab-produk" hidden>
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Katalog</p>
+            <h2>Kelola <em>produk.</em></h2>
+            <p class="muted">Perubahan di sini langsung tampil di katalog website pelanggan.</p>
+          </div>
+          <button class="btn btn-dark admin-only" id="addProductBtn" type="button">+ Tambah produk</button>
+        </div>
+        <article class="card">
+          <div class="table-wrap"><table class="table" id="productTable"></table></div>
+        </article>
+      </section>
+
+      <!-- PENJUALAN -->
+      <section class="panel" id="tab-penjualan" hidden>
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Transaksi</p>
+            <h2>Data <em>penjualan.</em></h2>
+            <p class="muted">Pesanan dari website masuk otomatis. Penjualan langsung (offline, titip, event) dicatat manual.</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn btn-ghost" id="csvBtn" type="button">Unduh CSV</button>
+            <button class="btn btn-dark admin-only" id="addSaleBtn" type="button">+ Catat penjualan</button>
+          </div>
+        </div>
+        <article class="card">
+          <div class="filters">
+            <input id="saleSearch" type="search" placeholder="Cari nomor pesanan, pembeli, produk…" aria-label="Cari transaksi">
+            <select id="saleStatus" aria-label="Filter status">
+              <option value="">Semua status</option>
+              <option value="paid">Lunas</option>
+              <option value="pending">Menunggu verifikasi</option>
+              <option value="cancelled">Dibatalkan</option>
+            </select>
+            <select id="saleSource" aria-label="Filter sumber">
+              <option value="">Online &amp; manual</option>
+              <option value="online">Online</option>
+              <option value="manual">Manual</option>
+            </select>
+          </div>
+          <div class="table-wrap"><table class="table" id="saleTable"></table></div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL PRODUK -->
+  <div class="modal" id="productModal" hidden>
+    <form class="dialog" id="productForm" role="dialog" aria-modal="true" aria-labelledby="productModalTitle" novalidate>
+      <div class="dialog-head">
+        <h3 id="productModalTitle">Tambah produk</h3>
+        <button class="icon-close" type="button" data-close aria-label="Tutup">×</button>
+      </div>
+      <input type="hidden" id="pId">
+      <label for="pName">Nama produk</label>
+      <input id="pName" type="text" placeholder="Contoh: Excelsa 100 g" required maxlength="80">
+      <div class="row-2">
+        <div>
+          <label for="pPrice">Harga (Rp)</label>
+          <input id="pPrice" type="number" min="0" step="500" inputmode="numeric" placeholder="35000" required>
+        </div>
+        <div>
+          <label for="pStock">Stok (jumlah isi)</label>
+          <input id="pStock" type="number" min="0" step="1" inputmode="numeric" placeholder="100" required>
+        </div>
+      </div>
+      <label for="pStatus">Status ketersediaan</label>
+      <select id="pStatus">
+        <option value="tersedia">Tersedia (dijual sesuai stok)</option>
+        <option value="preorder">Pre-order (stok tidak dibatasi)</option>
+        <option value="habis">Habis (tidak bisa dibeli)</option>
+      </select>
+      <label for="pImage">Gambar (alamat / path)</label>
+      <input id="pImage" type="text" placeholder="assets/excelsa-100.jpg atau https://…" maxlength="300">
+      <label for="pNote">Keterangan singkat</label>
+      <input id="pNote" type="text" placeholder="Contoh: Cocok untuk 7–8 seduhan" maxlength="120">
+      <p class="form-error" id="productError" role="alert" hidden></p>
+      <div class="dialog-foot">
+        <button class="btn btn-ghost" type="button" data-close>Batal</button>
+        <button class="btn btn-dark" id="productSave" type="submit">Simpan</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL PENJUALAN -->
+  <div class="modal" id="saleModal" hidden>
+    <form class="dialog dialog-lg" id="saleForm" role="dialog" aria-modal="true" aria-labelledby="saleModalTitle" novalidate>
+      <div class="dialog-head">
+        <h3 id="saleModalTitle">Catat penjualan</h3>
+        <button class="icon-close" type="button" data-close aria-label="Tutup">×</button>
+      </div>
+      <div class="row-2">
+        <div>
+          <label for="sTime">Tanggal &amp; jam</label>
+          <input id="sTime" type="datetime-local" required>
+        </div>
+        <div>
+          <label for="sName">Nama pembeli (opsional)</label>
+          <input id="sName" type="text" placeholder="Pembeli langsung" maxlength="80">
+        </div>
+      </div>
+      <p class="label">Produk terjual</p>
+      <div id="saleItems"></div>
+      <button class="link-btn" id="addSaleItem" type="button">+ Tambah baris produk</button>
+      <div class="row-3">
+        <div>
+          <label for="sPayment">Metode pembayaran</label>
+          <select id="sPayment"></select>
+        </div>
+        <div>
+          <label for="sStatus">Status</label>
+          <select id="sStatus">
+            <option value="paid">Lunas</option>
+            <option value="pending">Menunggu verifikasi</option>
+          </select>
+        </div>
+        <div>
+          <label for="sShip">Ongkir (Rp)</label>
+          <input id="sShip" type="number" min="0" step="500" value="0" inputmode="numeric">
+        </div>
+      </div>
+      <label for="sNote">Catatan (opsional)</label>
+      <input id="sNote" type="text" maxlength="200" placeholder="Contoh: titip di kafe, bazar kampus">
+      <div class="sale-total"><span>Total</span><strong id="saleTotal">Rp 0</strong></div>
+      <p class="form-error" id="saleError" role="alert" hidden></p>
+      <div class="dialog-foot">
+        <button class="btn btn-ghost" type="button" data-close>Batal</button>
+        <button class="btn btn-dark" id="saleSave" type="submit">Simpan penjualan</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL DETAIL -->
+  <div class="modal" id="detailModal" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+      <div class="dialog-head">
+        <h3 id="detailTitle">Detail transaksi</h3>
+        <button class="icon-close" type="button" data-close aria-label="Tutup">×</button>
+      </div>
+      <div id="detailBody"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="config.js"></script>
+  <script src="api.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

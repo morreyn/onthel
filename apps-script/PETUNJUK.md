@@ -27,3 +27,10 @@ Untuk dipakai sungguhan, ikuti langkah berikut.
 - Kolom gambar produk berisi path/URL (mis. `assets/excelsa-10.jpg`), bukan unggah file.
 - Kuota email Gmail biasa ±100/hari.
 - Jangan bagikan kata sandi lewat chat/publik. Link admin sebaiknya tidak dipromosikan.
+
+## Pembaruan: info produk, atur stok, sembunyikan produk
+- Tempel ulang `Code.gs` lalu **Deploy → Manage deployments → Edit → New version → Deploy**.
+- Kolom **Deskripsi** dan **Tampil** otomatis ditambahkan di sheet Produk (data lama tetap aman, produk lama tetap tampil).
+- Tombol **Stok** di tab Produk: tambah (restock), kurangi, atau atur jumlah akhir. Memakai selisih, jadi aman walau ada pesanan masuk bersamaan.
+- Produk berstatus Habis yang di-restock otomatis kembali Tersedia.
+- Produk yang "disembunyikan" hilang dari website dan tidak bisa dipesan online, tapi tetap ada di admin.

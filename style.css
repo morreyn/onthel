@@ -510,3 +510,7 @@ h2 em, h1 em, h3 em { font-style: italic; font-weight: 500; }
 .product-card.sold-out .media img { filter: grayscale(.85); opacity: .75; }
 .admin-link { color: #8f7b66; text-decoration: underline; }
 .admin-link:hover { color: #fff; }
+
+.product-desc { margin: -12px 0 20px; font-size: 14px; color: var(--muted); }
+.product-desc summary { cursor: pointer; font-weight: 600; }
+.product-desc p { margin-top: 8px; white-space: pre-line; }

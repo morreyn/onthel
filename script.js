@@ -310,6 +310,7 @@ function productCard(p) {
           <span class="price">${rupiah(p.price)}</span>
         </div>
         <p class="product-note">${esc(p.note || "")}</p>
+        ${p.description ? `<details class="product-desc"><summary>Selengkapnya</summary><p>${esc(p.description)}</p></details>` : ""}
         <button class="btn btn-dark btn-wide add-to-cart" type="button" data-id="${esc(p.id)}"${buyable ? "" : " disabled"}>
           ${buyable ? `Tambah ke keranjang ${icon("i-plus", 16)}` : "Stok habis"}
         </button>

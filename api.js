@@ -61,6 +61,8 @@
       status: STATUSES.indexOf(p.status) >= 0 ? p.status : "tersedia",
       image: String(p.image || ""),
       note: String(p.note || ""),
+      description: String(p.description || ""),
+      visible: p.visible !== false,
     };
   }
 
@@ -122,7 +124,7 @@
     var email = str(o.customer && o.customer.email, 120);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail("Email tidak valid.");
     var products = lProducts();
-    var items = buildItems(o.items, products);
+    var items = buildItems(o.items, products.filter(function (x) { return x.visible; }));
     var subtotal = sum(items);
     var shipping = subtotal >= FREE_MIN ? 0 : SHIP_FEE;
     var sale = {
@@ -149,7 +151,7 @@
 
   function lHandle(action, b) {
     var pw = b.password;
-    if (action === "products") return { ok: true, products: lProducts() };
+    if (action === "products") return { ok: true, products: lProducts().filter(function (x) { return x.visible; }) };
     if (action === "order") return lOrder(b.order);
     var role = lRole(pw);
     if (!role) throw fail("Kata sandi salah.");
@@ -169,7 +171,7 @@
       if (price == null) throw fail("Harga tidak valid.");
       if (stock == null) throw fail("Stok tidak valid.");
       var status = STATUSES.indexOf(p.status) >= 0 ? p.status : "tersedia";
-      var rec = { id: p.id ? String(p.id) : "", name: name, price: price, stock: stock, status: status, image: str(p.image, 300), note: str(p.note, 120) };
+      var rec = { id: p.id ? String(p.id) : "", name: name, price: price, stock: stock, status: status, image: str(p.image, 300), note: str(p.note, 120), description: str(p.description, 500), visible: p.visible !== false };
       var idx = products.map(function (x) { return x.id; }).indexOf(rec.id);
       if (idx < 0) {
         var base = slug(name), id = base, n = 2;
@@ -181,6 +183,16 @@
       }
       write(K_PRODUCTS, products);
       return { ok: true, product: rec };
+    }
+    if (action === "adjustStock") {
+      var q = int(b.qty, 0, 1000000);
+      var sp = products.filter(function (x) { return x.id === String(b.id); })[0];
+      if (!sp) throw fail("Produk tidak ditemukan.");
+      if (q == null || ["add", "sub", "set"].indexOf(b.mode) < 0) throw fail("Jumlah stok tidak valid.");
+      sp.stock = b.mode === "add" ? sp.stock + q : b.mode === "sub" ? Math.max(0, sp.stock - q) : q;
+      if (sp.status === "habis" && sp.stock > 0) sp.status = "tersedia";
+      write(K_PRODUCTS, products);
+      return { ok: true, stock: sp.stock, status: sp.status };
     }
     if (action === "deleteProduct") {
       write(K_PRODUCTS, products.filter(function (x) { return x.id !== String(b.id); }));
@@ -269,7 +281,7 @@
         .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
         .then(function (d) { if (!d || !d.ok || !Array.isArray(d.products)) throw new Error("bad"); return d.products.map(normProduct); });
     } else {
-      p = Promise.resolve(lProducts());
+      p = Promise.resolve(lProducts().filter(function (x) { return x.visible; }));
     }
     return p
       .then(function (list) { write(K_CACHE, list); return { products: list, stale: false }; })
@@ -288,6 +300,7 @@
     login: function (password) { return call("login", { password: password }); },
     getData: function (password) { return call("data", { password: password }); },
     saveProduct: function (password, product) { return call("saveProduct", { password: password, product: product }); },
+    adjustStock: function (password, id, mode, qty) { return call("adjustStock", { password: password, id: id, mode: mode, qty: qty }); },
     deleteProduct: function (password, id) { return call("deleteProduct", { password: password, id: id }); },
     addSale: function (password, sale) { return call("addSale", { password: password, sale: sale }); },
     setSaleStatus: function (password, id, status) { return call("setSaleStatus", { password: password, id: id, status: status }); },

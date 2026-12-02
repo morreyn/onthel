@@ -300,11 +300,11 @@
     var rows = state.products.map(function (p) {
       var low = p.status === "tersedia" && p.stock <= LOW_STOCK;
       return "<tr><td>" + (p.image ? '<img class="thumb" src="' + esc(p.image) + '" alt="" onerror="this.style.visibility=\'hidden\'">' : '<span class="thumb"></span>') + "</td>" +
-        "<td><strong>" + esc(p.name) + "</strong><small>" + esc(p.note || "") + "</small></td>" +
+        "<td><strong>" + esc(p.name) + "</strong>" + (p.visible === false ? ' <span class="badge b-habis">disembunyikan</span>' : "") + "<small>" + esc(p.note || "") + "</small></td>" +
         '<td class="num">' + rupiah(p.price) + "</td>" +
         '<td class="num">' + (p.status === "preorder" ? "—" : p.stock) + (low ? ' <span class="badge b-pending">menipis</span>' : "") + "</td>" +
         '<td><span class="badge b-' + p.status + '">' + PRODUCT_STATUS[p.status] + "</span></td>" +
-        (isAdmin() ? '<td><div class="cell-actions"><button class="btn btn-ghost btn-sm" data-edit="' + esc(p.id) + '" type="button">Ubah</button><button class="btn btn-danger btn-sm" data-del="' + esc(p.id) + '" type="button">Hapus</button></div></td>' : "") +
+        (isAdmin() ? '<td><div class="cell-actions"><button class="btn btn-ghost btn-sm" data-stock="' + esc(p.id) + '" type="button">Stok</button><button class="btn btn-ghost btn-sm" data-edit="' + esc(p.id) + '" type="button">Ubah</button><button class="btn btn-danger btn-sm" data-del="' + esc(p.id) + '" type="button">Hapus</button></div></td>' : "") +
         "</tr>";
     }).join("");
     $("#productTable").innerHTML = head + "<tbody>" + (rows || '<tr><td colspan="6" class="empty">Belum ada produk. Klik “Tambah produk”.</td></tr>') + "</tbody>";
@@ -319,6 +319,8 @@
     $("#pStatus").value = p ? p.status : "tersedia";
     $("#pImage").value = p ? p.image : "";
     $("#pNote").value = p ? p.note : "";
+    $("#pDesc").value = p ? p.description || "" : "";
+    $("#pVisible").value = p && p.visible === false ? "tidak" : "ya";
     showError("#productError", "");
     openModal($("#productModal"));
     $("#pName").focus();
@@ -328,7 +330,10 @@
   $("#productTable").addEventListener("click", function (e) {
     var ed = e.target.closest("[data-edit]");
     var del = e.target.closest("[data-del]");
-    if (ed) {
+    var stk = e.target.closest("[data-stock]");
+    if (stk) {
+      openStockForm(state.products.filter(function (p) { return p.id === stk.dataset.stock; })[0]);
+    } else if (ed) {
       openProductForm(state.products.filter(function (p) { return p.id === ed.dataset.edit; })[0]);
     } else if (del) {
       var p = state.products.filter(function (x) { return x.id === del.dataset.del; })[0];
@@ -350,6 +355,7 @@
     OnthelAPI.saveProduct(pw, {
       id: $("#pId").value, name: name, price: Number(price), stock: Number(stock),
       status: $("#pStatus").value, image: $("#pImage").value.trim(), note: $("#pNote").value.trim(),
+      description: $("#pDesc").value.trim(), visible: $("#pVisible").value !== "tidak",
     }).then(function () {
       closeModals();
       toast("Produk disimpan. Katalog website ikut diperbarui.");
@@ -357,6 +363,33 @@
     }).catch(function (err) {
       showError("#productError", errMsg(err));
     }).then(function () { $("#productSave").disabled = false; });
+  });
+
+  /* ------------------------------------------------------------ atur stok */
+  function openStockForm(p) {
+    if (!p) return;
+    $("#stId").value = p.id;
+    $("#stInfo").textContent = p.name + " — stok saat ini " + p.stock + (p.status === "preorder" ? " (pre-order: stok tidak membatasi pembelian)" : "");
+    $("#stMode").value = "add";
+    $("#stQty").value = "";
+    showError("#stockError", "");
+    openModal($("#stockModal"));
+    $("#stQty").focus();
+  }
+
+  $("#stockForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var qty = $("#stQty").value;
+    if (qty === "" || Number(qty) < 0 || Math.floor(Number(qty)) !== Number(qty)) return showError("#stockError", "Isi jumlah dengan bilangan bulat (0 atau lebih).");
+    showError("#stockError", "");
+    $("#stockSave").disabled = true;
+    OnthelAPI.adjustStock(pw, $("#stId").value, $("#stMode").value, Number(qty)).then(function (r) {
+      closeModals();
+      toast("Stok diperbarui: sekarang " + r.stock);
+      return load(true);
+    }).catch(function (err) {
+      showError("#stockError", errMsg(err));
+    }).then(function () { $("#stockSave").disabled = false; });
   });
 
   /* ------------------------------------------------------------ penjualan */

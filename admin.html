@@ -183,10 +183,42 @@
       <input id="pImage" type="text" placeholder="assets/excelsa-100.jpg atau https://…" maxlength="300">
       <label for="pNote">Keterangan singkat</label>
       <input id="pNote" type="text" placeholder="Contoh: Cocok untuk 7–8 seduhan" maxlength="120">
+      <label for="pDesc">Deskripsi (tampil di website)</label>
+      <textarea id="pDesc" rows="4" maxlength="500" placeholder="Cerita singkat, aroma, cara seduh, dll."></textarea>
+      <label for="pVisible">Tampil di katalog website</label>
+      <select id="pVisible">
+        <option value="ya">Ya, tampil</option>
+        <option value="tidak">Tidak, sembunyikan dulu</option>
+      </select>
       <p class="form-error" id="productError" role="alert" hidden></p>
       <div class="dialog-foot">
         <button class="btn btn-ghost" type="button" data-close>Batal</button>
         <button class="btn btn-dark" id="productSave" type="submit">Simpan</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL STOK -->
+  <div class="modal" id="stockModal" hidden>
+    <form class="dialog" id="stockForm" role="dialog" aria-modal="true" aria-labelledby="stockModalTitle" novalidate>
+      <div class="dialog-head">
+        <h3 id="stockModalTitle">Atur stok</h3>
+        <button class="icon-close" type="button" data-close aria-label="Tutup">×</button>
+      </div>
+      <input type="hidden" id="stId">
+      <p class="muted" id="stInfo"></p>
+      <label for="stMode">Tindakan</label>
+      <select id="stMode">
+        <option value="add">Tambah stok (restock)</option>
+        <option value="sub">Kurangi stok (rusak / hilang)</option>
+        <option value="set">Atur jumlah akhir (hitung ulang)</option>
+      </select>
+      <label for="stQty">Jumlah</label>
+      <input id="stQty" type="number" min="0" step="1" inputmode="numeric" placeholder="0" required>
+      <p class="form-error" id="stockError" role="alert" hidden></p>
+      <div class="dialog-foot">
+        <button class="btn btn-ghost" type="button" data-close>Batal</button>
+        <button class="btn btn-dark" id="stockSave" type="submit">Simpan stok</button>
       </div>
     </form>
   </div>

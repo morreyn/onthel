@@ -15,14 +15,14 @@ var STORE_NAME = "Onthel Coffee";
 var OWNER_EMAIL = "";                      // opsional: salinan setiap pesanan online dikirim ke sini
 var FREE_SHIPPING_MIN = 150000;            // samakan dengan config.js
 var SHIPPING_FEE = 12000;                  // samakan dengan config.js
-var ADMIN_PASSWORD = "GANTI-admin";        // WAJIB diganti: akses penuh (ubah produk, catat penjualan)
-var VIEWER_PASSWORD = "GANTI-manajemen";   // WAJIB diganti: hanya melihat dashboard (CEO / manajemen)
+var ADMIN_PASSWORD = "admin123";        // WAJIB diganti: akses penuh (ubah produk, catat penjualan)
+var VIEWER_PASSWORD = "manajemen123";   // WAJIB diganti: hanya melihat dashboard (CEO / manajemen)
 var MAX_ORDERS_PER_EMAIL_PER_HOUR = 5;
 // ========================
 
 var SHEET_PRODUCTS = "Produk";
 var SHEET_SALES = "Penjualan";
-var PRODUCT_HEADERS = ["ID", "Nama", "Harga", "Stok", "Status", "Gambar", "Catatan", "Diubah"];
+var PRODUCT_HEADERS = ["ID", "Nama", "Harga", "Stok", "Status", "Gambar", "Catatan", "Diubah", "Deskripsi", "Tampil"];
 var SALES_HEADERS = ["ID", "Waktu", "Sumber", "Nama", "Email", "Telepon", "Alamat", "Ringkasan", "Subtotal", "Ongkir", "Total", "Metode", "Status", "Contoh", "Catatan", "ItemsJSON"];
 var STATUSES = ["tersedia", "habis", "preorder"];
 var SALE_STATUSES = ["paid", "pending", "cancelled"];
@@ -36,7 +36,7 @@ var DEFAULT_PRODUCTS = [
 function doGet(e) {
   try {
     var action = e && e.parameter && e.parameter.action;
-    if (action === "products") return json_({ ok: true, products: productsCached_() });
+    if (action === "products") return json_({ ok: true, products: productsCached_().filter(function (p) { return p.visible; }) });
     return json_({ ok: true, service: "onthel-api" });
   } catch (err) {
     console.error(err);
@@ -141,6 +141,8 @@ function sheet_(name, headers, textCols) {
 
 function productsSheet_() {
   var sh = sheet_(SHEET_PRODUCTS, PRODUCT_HEADERS, [1]);
+  // sheet lama (8 kolom) otomatis ditambah kolom Deskripsi & Tampil
+  if (sh.getLastColumn() < PRODUCT_HEADERS.length) sh.getRange(1, 1, 1, PRODUCT_HEADERS.length).setValues([PRODUCT_HEADERS]);
   if (sh.getLastRow() < 2) {
     DEFAULT_PRODUCTS.forEach(function (p) { sh.appendRow(p.concat([new Date()])); });
   }
@@ -159,7 +161,8 @@ function readProducts_() {
     if (!r[0]) continue;
     list.push({
       id: String(r[0]), name: String(r[1]), price: Number(r[2]) || 0, stock: Number(r[3]) || 0,
-      status: STATUSES.indexOf(r[4]) >= 0 ? r[4] : "tersedia", image: String(r[5] || ""), note: String(r[6] || "")
+      status: STATUSES.indexOf(r[4]) >= 0 ? r[4] : "tersedia", image: String(r[5] || ""), note: String(r[6] || ""),
+      description: String(r[8] || ""), visible: String(r[9]).toLowerCase() !== "tidak"
     });
   }
   return list;
@@ -186,7 +189,7 @@ function findRow_(sh, id) {
 
 function writeProduct_(p) {
   var sh = productsSheet_();
-  var row = [p.id, p.name, p.price, p.stock, p.status, p.image, p.note, new Date()];
+  var row = [p.id, p.name, p.price, p.stock, p.status, p.image, p.note, new Date(), p.description, p.visible ? "ya" : "tidak"];
   var at = findRow_(sh, p.id);
   if (at < 0) sh.appendRow(row);
   else sh.getRange(at, 1, 1, row.length).setValues([row]);
@@ -275,7 +278,7 @@ function handleOrder_(o) {
   if (n >= MAX_ORDERS_PER_EMAIL_PER_HOUR) throw new Error("Terlalu banyak pesanan, coba lagi nanti.");
 
   var products = readProducts_();
-  var items = buildItems_(o.items, products);
+  var items = buildItems_(o.items, products.filter(function (p) { return p.visible; }));
   var subtotal = sumItems_(items);
   var shipping = subtotal >= FREE_SHIPPING_MIN ? 0 : SHIPPING_FEE;
 
@@ -324,7 +327,8 @@ function handleAdmin_(action, b) {
     var rec = {
       id: p.id ? String(p.id) : "", name: name, price: price, stock: stock,
       status: STATUSES.indexOf(p.status) >= 0 ? p.status : "tersedia",
-      image: str_(p.image, 300), note: str_(p.note, 120)
+      image: str_(p.image, 300), note: str_(p.note, 120),
+      description: str_(p.description, 500), visible: p.visible !== false
     };
     var exists = products.some(function (x) { return x.id === rec.id; });
     if (!exists) {
@@ -335,6 +339,24 @@ function handleAdmin_(action, b) {
     writeProduct_(rec);
     bustCache_();
     return { ok: true, product: rec };
+  }
+
+  if (action === "adjustStock") {
+    // pakai selisih (bukan menimpa angka) supaya pesanan yang masuk bersamaan tidak hilang
+    var ap = products.filter(function (x) { return x.id === String(b.id); })[0];
+    var aq = int_(b.qty, 0, 1000000);
+    if (!ap) throw new Error("Produk tidak ditemukan.");
+    if (aq == null || ["add", "sub", "set"].indexOf(b.mode) < 0) throw new Error("Jumlah stok tidak valid.");
+    var anext = b.mode === "add" ? ap.stock + aq : b.mode === "sub" ? Math.max(0, ap.stock - aq) : aq;
+    setStock_(ap.id, anext);
+    var astatus = ap.status;
+    if (ap.status === "habis" && anext > 0) {
+      astatus = "tersedia";
+      var psh = productsSheet_();
+      psh.getRange(findRow_(psh, ap.id), 5).setValue(astatus);
+    }
+    bustCache_();
+    return { ok: true, stock: anext, status: astatus };
   }
 
   if (action === "deleteProduct") {

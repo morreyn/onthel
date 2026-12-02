@@ -1,9 +1,9 @@
 // ====== PENGATURAN (ganti sesuai kebutuhan) ======
 // Nomor WhatsApp tujuan pesanan, format internasional tanpa "+" atau spasi (contoh: 6281234567890)
-const WA_NUMBER = "6281234567890";
+const WA_NUMBER = "6285892477475";
 // Tautan media sosial di footer
-const INSTAGRAM_URL = "https://instagram.com/";
-const TIKTOK_URL = "https://tiktok.com/";
+const INSTAGRAM_URL = "https://instagram.com/tdcits";
+const TIKTOK_URL = "https://tiktok.com/@tdcits";
 // URL API (Google Apps Script), ongkir, dan gratis ongkir diatur di config.js.
 const CFG = window.ONTHEL_CONFIG || {};
 const FREE_SHIPPING_MIN = CFG.FREE_SHIPPING_MIN != null ? CFG.FREE_SHIPPING_MIN : 150000;

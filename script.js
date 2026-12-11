@@ -44,7 +44,8 @@ const icon = (id, size) => `<svg width="${size}" height="${size}" aria-hidden="t
 let CATALOG = {};
 let PRODUCTS = [];
 const canBuy = (p) => Boolean(p) && p.status !== "habis" && !(p.status === "tersedia" && p.stock <= 0);
-const maxQty = (p) => (p && p.status === "tersedia" ? Math.max(1, Math.min(99, p.stock)) : 99);
+const MAX_QTY = 999;
+const maxQty = (p) => (p && p.status === "tersedia" ? Math.max(1, Math.min(MAX_QTY, p.stock)) : MAX_QTY);
 const limitQty = (item, q) => Math.min(maxQty(CATALOG[item.id]), q);
 
 // ---------- State keranjang ----------
@@ -60,7 +61,7 @@ function loadCart() {
         name: String(i.name),
         price: Number(i.price),
         img: String(i.img || ""),
-        qty: Math.min(99, Math.floor(Number(i.qty))),
+        qty: Math.min(MAX_QTY, Math.floor(Number(i.qty))),
       }));
   } catch (e) {
     return [];
@@ -193,11 +194,11 @@ function renderCartPage() {
           <div class="cp-qty" data-label="Jumlah">
             <div class="qty">
               <button type="button" data-act="dec" aria-label="Kurangi jumlah">−</button>
-              <span>${i.qty}</span>
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" class="qty-input" data-act="qty" value="${i.qty}" aria-label="Jumlah ${esc(i.name)}" autocomplete="off">
               <button type="button" data-act="inc" aria-label="Tambah jumlah">+</button>
             </div>
           </div>
-          <div class="cp-sub" data-label="Subtotal">${rupiah(i.price * i.qty)}</div>
+          <div class="cp-sub" data-label="Subtotal" data-sub>${rupiah(i.price * i.qty)}</div>
         </article>`
         )
         .join("")}
@@ -206,13 +207,13 @@ function renderCartPage() {
     <aside class="cp-summary" aria-label="Ringkasan pesanan">
       <h3>Ringkasan Pesanan</h3>
       <dl>
-        <div><dt>Jumlah barang</dt><dd>${count}</dd></div>
-        <div><dt>Subtotal</dt><dd>${rupiah(subtotal)}</dd></div>
-        <div><dt>Pengiriman</dt><dd>${shipping === 0 ? "Gratis" : rupiah(shipping)}</dd></div>
+        <div><dt>Jumlah barang</dt><dd data-sum="count">${count}</dd></div>
+        <div><dt>Subtotal</dt><dd data-sum="subtotal">${rupiah(subtotal)}</dd></div>
+        <div><dt>Pengiriman</dt><dd data-sum="shipping">${shipping === 0 ? "Gratis" : rupiah(shipping)}</dd></div>
       </dl>
-      <div class="cp-total"><span>Total</span><strong>${rupiah(subtotal + shipping)}</strong></div>
+      <div class="cp-total"><span>Total</span><strong data-sum="total">${rupiah(subtotal + shipping)}</strong></div>
       <button class="btn btn-dark btn-block" type="button" data-cp="checkout">Lanjut ke checkout ${icon("i-arrow", 16)}</button>
-      <p class="cp-note">${note}</p>
+      <p class="cp-note" data-sum="note">${note}</p>
     </aside>`;
 }
 
@@ -260,7 +261,7 @@ function renderCart() {
             </div>
             <div class="qty">
               <button type="button" data-act="dec" aria-label="Kurangi jumlah">−</button>
-              <span>${i.qty}</span>
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" class="qty-input" data-act="qty" value="${i.qty}" aria-label="Jumlah ${esc(i.name)}" autocomplete="off">
               <button type="button" data-act="inc" aria-label="Tambah jumlah">+</button>
             </div>
           </div>
@@ -395,6 +396,132 @@ cartItemsEl.addEventListener("click", (e) => {
   }
   saveCart();
   renderCart();
+});
+
+// ---------- Ketik jumlah langsung ----------
+// Saat mengetik, hanya angka/total yang diperbarui (input tidak dirender ulang
+// supaya fokus & kursor tidak hilang). Render penuh dilakukan saat selesai mengetik.
+function cartNote(subtotal) {
+  return getShipping(subtotal) === 0
+    ? "Selamat, pesananmu gratis ongkir."
+    : "Belanja " + rupiah(FREE_SHIPPING_MIN - subtotal) + " lagi untuk gratis ongkir.";
+}
+
+function updateCartLive(changedId) {
+  const count = cart.reduce((s, i) => s + i.qty, 0);
+  const subtotal = getSubtotal();
+  const shipping = getShipping(subtotal);
+
+  cpBody.querySelectorAll(".cp-row").forEach((row) => {
+    const it = cart.find((i) => i.id === row.dataset.id);
+    const subEl = row.querySelector("[data-sub]");
+    if (it && subEl) subEl.textContent = rupiah(it.price * it.qty);
+  });
+  const set = (k, v) => {
+    const el = cpBody.querySelector(`[data-sum="${k}"]`);
+    if (el) el.textContent = v;
+  };
+  set("count", count);
+  set("subtotal", rupiah(subtotal));
+  set("shipping", shipping === 0 ? "Gratis" : rupiah(shipping));
+  set("total", rupiah(subtotal + shipping));
+  set("note", cartNote(subtotal));
+
+  cartCountEl.textContent = count;
+  cartCountEl.hidden = count === 0;
+  subtotalEl.textContent = rupiah(subtotal);
+  checkoutBtn.disabled = count === 0;
+  shipNoteEl.textContent =
+    subtotal >= FREE_SHIPPING_MIN
+      ? "Selamat, pesananmu gratis ongkir."
+      : "Ongkir dihitung saat checkout. Belanja " + rupiah(FREE_SHIPPING_MIN - subtotal) + " lagi untuk gratis ongkir.";
+
+  // Samakan input lain milik item yang sama (halaman keranjang <-> drawer)
+  const item = cart.find((i) => i.id === changedId);
+  if (item) {
+    const id = CSS.escape(changedId);
+    document
+      .querySelectorAll(`.cp-row[data-id="${id}"] .qty-input, .cart-line[data-id="${id}"] .qty-input`)
+      .forEach((inp) => {
+        if (inp !== document.activeElement) inp.value = item.qty;
+      });
+  }
+}
+
+function showQtyLimit(inputEl, max) {
+  const box = inputEl.closest(".qty");
+  if (!box) return;
+  let hint = box.parentElement.querySelector(".qty-limit");
+  if (!hint) {
+    hint = document.createElement("span");
+    hint.className = "qty-limit";
+    hint.setAttribute("role", "status");
+    box.insertAdjacentElement("afterend", hint);
+  }
+  hint.textContent = "Maksimal " + max;
+  clearTimeout(hint._t);
+  hint._t = setTimeout(() => hint.remove(), 2200);
+}
+
+function qtyOwner(inp) {
+  const row = inp.closest(".cp-row, .cart-line");
+  if (!row) return null;
+  return cart.find((i) => i.id === row.dataset.id) || null;
+}
+
+function onQtyInput(e) {
+  const inp = e.target.closest("input.qty-input");
+  if (!inp) return;
+  const item = qtyOwner(inp);
+  if (!item) return;
+  const digits = inp.value.replace(/\D/g, "");
+  if (digits !== inp.value) inp.value = digits;
+  if (digits === "") return; // sedang dikosongkan untuk mengetik angka baru
+  let n = parseInt(digits, 10);
+  if (n < 1) return; // 0 diabaikan; dikembalikan saat selesai mengetik
+  const max = maxQty(CATALOG[item.id]);
+  if (n > max) {
+    n = max;
+    inp.value = String(max);
+    showQtyLimit(inp, max);
+  }
+  item.qty = n;
+  saveCart();
+  updateCartLive(item.id);
+}
+
+function onQtyCommit(e) {
+  const inp = e.target.closest("input.qty-input");
+  if (!inp) return;
+  const item = qtyOwner(inp);
+  if (!item) return;
+  inp.value = String(item.qty); // kosong / 0 -> kembali ke jumlah valid terakhir
+  saveCart();
+  renderCart();
+}
+
+[cpBody, cartItemsEl].forEach((host) => {
+  host.addEventListener("input", onQtyInput);
+  host.addEventListener("change", onQtyCommit);
+  host.addEventListener("focusin", (e) => {
+    if (e.target.matches("input.qty-input")) e.target.select();
+  });
+  host.addEventListener("keydown", (e) => {
+    if (e.target.matches("input.qty-input") && e.key === "Enter") {
+      e.preventDefault();
+      e.target.blur();
+    }
+  });
+  // Input dikosongkan lalu ditinggal: kembalikan ke jumlah valid terakhir
+  host.addEventListener("focusout", (e) => {
+    const inp = e.target.closest && e.target.closest("input.qty-input");
+    if (!inp) return;
+    const item = qtyOwner(inp);
+    if (item && inp.value !== String(item.qty)) {
+      inp.value = String(item.qty);
+      updateCartLive(item.id);
+    }
+  });
 });
 
 // ---------- Checkout ----------

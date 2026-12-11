@@ -131,20 +131,16 @@ h2 em, h1 em, h3 em { font-style: italic; font-weight: 500; }
 .story-points strong { font-size: 14px; font-weight: 600; }
 
 /* ---------- Kenapa Excelsa ---------- */
-.why { position: relative; overflow: hidden; background: var(--tan); padding: 90px 0 150px; }
+.why { position: relative; overflow: hidden; background: var(--tan); padding: 90px 0 130px; }
 .why .container { position: relative; z-index: 1; }
 .why h2 { font-style: italic; font-weight: 500; color: var(--ink); font-size: clamp(44px, 5.5vw, 68px); margin-bottom: 52px; text-shadow: 0 4px 10px rgba(58, 26, 10, .25); }
 .why h2 em { color: #8f5a0e; }
 .why-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
-.why-grid + .why-grid { margin-top: 64px; }
-.why-item { border-top: 1px solid rgba(58, 26, 10, .22); padding-top: 28px; }
-.why-item h3 { display: flex; align-items: center; gap: 12px; font-size: 32px; margin-bottom: 14px; font-weight: 500; line-height: 1.1; }
-.why-types h3 { font-size: 28px; }
-.why-item p { font-size: 17px; line-height: 1.65; color: #6a4630; }
-.why-types p { font-size: 15px; line-height: 1.85; color: #6e4a32; }
-.why-types strong { color: #5b3a22; }
+.why-item { border-top: 3px solid #8f5a0e; padding-top: 32px; }
+.why-item h3 { display: flex; align-items: center; gap: 14px; font-size: clamp(26px, 2.3vw, 33px); margin-bottom: 18px; font-weight: 500; line-height: 1.1; }
+.why-item p { font-size: 19px; line-height: 1.7; color: #5b3a22; }
 .icon-circle { width: 48px; height: 48px; flex: none; border-radius: 50%; background: #351a05; color: var(--amber-light); display: grid; place-items: center; }
-.why-bean { position: absolute; z-index: 0; right: 7%; bottom: -150px; width: 340px; height: 340px; color: rgba(139, 107, 79, .22); pointer-events: none; }
+.why-bean { position: absolute; z-index: 0; right: 7%; bottom: -210px; width: 340px; height: 340px; color: rgba(139, 107, 79, .22); pointer-events: none; }
 
 /* ---------- Produk ---------- */
 .products { background: var(--yellow); padding: 100px 0 110px; }
@@ -382,7 +378,6 @@ h2 em, h1 em, h3 em { font-style: italic; font-weight: 500; }
   .story-grid { grid-template-columns: 1fr; }
   .story-photo { max-width: 520px; }
   .why-grid { grid-template-columns: 1fr; gap: 36px; }
-  .why-grid + .why-grid { margin-top: 36px; }
   .testi-grid { grid-template-columns: 1fr; }
   .testi-photo { min-height: 0; aspect-ratio: 16 / 10; }
   .quote { min-height: 0; }
